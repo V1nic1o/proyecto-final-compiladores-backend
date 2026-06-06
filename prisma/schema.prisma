@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  RECRUITER
+  CANDIDATE
+}
+
+/// Forma en que se subió el CV para la postulación a una vacante.
+enum CvUploadSource {
+  TEXT
+  JSON
+  XML
+  PDF
+}
+
+model User {
+  id          String    @id @default(uuid())
+  email       String    @unique
+  password    String
+  role        UserRole  @default(RECRUITER)
+  candidateId String?   @unique
+  candidate   Candidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([candidateId])
+}
+
+model Candidate {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  phone     String?
+  /// Idiomas detectados en la sección Idiomas del CV (texto libre por línea).
+  languages String[] @default([])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User?
+
+  experiences   Experience[]
+  education     Education[]
+  skills          Skill[]
+  analyses        Analysis[]
+  matchResults    MatchResult[]
+  applications    Application[]
+}
+
+model Experience {
+  id          String    @id @default(uuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  company     String
+  role        String
+  startDate   DateTime?
+  endDate     DateTime?
+  description String?   @db.Text
+
+  @@index([candidateId])
+}
+
+model Education {
+  id          String    @id @default(uuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  institution String
+  degree      String
+  startDate   DateTime?
+  endDate     DateTime?
+
+  @@index([candidateId])
+}
+
+model Skill {
+  id          String    @id @default(uuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  name        String
+
+  @@unique([candidateId, name])
+  @@index([candidateId])
+}
+
+model Analysis {
+  id                 String    @id @default(uuid())
+  candidateId        String
+  candidate          Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  rawText            String    @db.Text
+  astJson            Json
+  compatibilityScore Float?
+  semanticErrors     Json?
+
+  @@index([candidateId])
+}
+
+model Vacancy {
+  id                 String   @id @default(uuid())
+  title              String
+  description        String   @db.Text
+  requiredSkills     String[]
+  /// Ej.: "Inglés intermedio", "English B2"
+  requiredLanguages  String[] @default([])
+  /// Habilidades que contradicen el perfil buscado (penalización en matching).
+  incompatibleSkills String[] @default([])
+  minYearsExperience Int      @default(0)
+  requiredDegree     String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  matchResults MatchResult[]
+  applications Application[]
+}
+
+/// Postulación: candidato aplicó a una vacante concreta (CV subido en ese contexto).
+model Application {
+  id             String         @id @default(uuid())
+  vacancyId      String
+  candidateId    String
+  vacancy        Vacancy        @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  candidate      Candidate      @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  cvUploadSource CvUploadSource @default(TEXT)
+  appliedAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([vacancyId, candidateId])
+  @@index([vacancyId])
+  @@index([candidateId])
+}
+
+model MatchResult {
+  id                 String    @id @default(uuid())
+  candidateId        String
+  vacancyId          String
+  candidate          Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  vacancy            Vacancy   @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  compatibilityScore Float
+  skillScore         Float
+  experienceScore    Float
+  educationScore     Float
+  computedAt         DateTime  @default(now())
+
+  @@index([vacancyId])
+  @@index([candidateId])
+}
